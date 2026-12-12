@@ -35,7 +35,7 @@ internal sealed class AppConfig
     public bool AutoPaste { get; set; } = true;
     /// <summary>Show the small always-on-top overlay while recording and transcribing.</summary>
     public bool ShowOverlay { get; set; } = true;
-    /// <summary>Safety stop: a recording longer than this is cut off.</summary>
+    /// <summary>Safety stop: a recording longer than this is cut off. 0 means "no limit".</summary>
     public int MaxRecordSeconds { get; set; } = 120;
     /// <summary>Hide the overlay this many milliseconds after a successful paste.</summary>
     public int OverlayHideDelayMs { get; set; } = 1800;

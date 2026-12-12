@@ -11,7 +11,6 @@ use serde_json::Value;
 
 const PREROLL_MS: u64 = 500;
 const MIN_SPEECH_MS: u64 = 250;
-const MAX_TAKE_MS: u64 = 120_000;
 
 struct Options {
     server: String,
@@ -20,6 +19,7 @@ struct Options {
     quiet: bool,
     threshold: f64,
     silence_ms: u64,
+    max_seconds: u64,
     seconds: Option<f32>,
     device: Option<String>,
 }
@@ -33,6 +33,7 @@ impl Default for Options {
             quiet: false,
             threshold: 0.0, // 0 => measured automatically
             silence_ms: 1200,
+            max_seconds: 120,
             seconds: None,
             device: None,
         }
@@ -84,6 +85,10 @@ fn parse_args() -> Result<(Options, String, Vec<String>)> {
                 let value = args.next().context("--seconds требует значение")?;
                 options.seconds = Some(value.parse().context("--seconds: нужно число секунд")?);
             }
+            "--max-seconds" => {
+                let value = args.next().context("--max-seconds требует значение")?;
+                options.max_seconds = value.parse().context("--max-seconds: нужно число секунд (0 = без ограничений)")?;
+            }
             "--device" => options.device = Some(args.next().context("--device требует значение")?),
             "--clipboard" => options.clipboard = true,
             "--quiet" => options.quiet = true,
@@ -129,6 +134,7 @@ Usage:
   --device <подстрока>   выбрать микрофон по части имени
   --threshold <0..1>     жёсткий порог VAD; 0 — измерять шум и подстраиваться
   --silence <мс>         сколько тишины закрывает фразу (по умолчанию 1200)
+  --max-seconds <сек>    максимальная длина одной фразы; 0 — без ограничений (по умолчанию 120)
   --clipboard            скопировать результат в буфер обмена
   --quiet                не печатать текст в stdout (полезно с --clipboard)
 
@@ -259,7 +265,13 @@ fn cmd_listen(options: &Options) -> Result<()> {
 
         let silence = (now - last_voice).as_millis() as u64;
         let length = (now - take_started).as_millis() as u64;
-        let finished = silence >= options.silence_ms || length >= MAX_TAKE_MS;
+        // 0 means "no user limit"; keep a hard ceiling so one endless take cannot eat all memory
+        let take_limit_ms = if options.max_seconds > 0 {
+            options.max_seconds * 1000
+        } else {
+            30 * 60 * 1000
+        };
+        let finished = silence >= options.silence_ms || length >= take_limit_ms;
         if !finished {
             continue;
         }

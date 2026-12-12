@@ -182,6 +182,38 @@ internal sealed class DictateApp : ApplicationContext
         };
         menu.Items.Add(mode);
 
+        var limit = new ToolStripMenuItem("Максимальная длина записи");
+        var limitOptions = new (int Seconds, string Title)[]
+        {
+            (60, "1 минута"),
+            (300, "5 минут"),
+            (600, "10 минут"),
+            (1800, "30 минут"),
+            (0, "без ограничений"),
+        };
+        foreach (var (seconds, title) in limitOptions)
+        {
+            var item = new ToolStripMenuItem(title)
+            {
+                Checked = _config.MaxRecordSeconds == seconds,
+                CheckOnClick = false,
+            };
+            var value = seconds;
+            item.Click += (_, _) => SetRecordLimit(value);
+            limit.DropDownItems.Add(item);
+        }
+        limit.DropDownOpening += (_, _) =>
+        {
+            for (var index = 0; index < limit.DropDownItems.Count; index++)
+            {
+                if (limit.DropDownItems[index] is ToolStripMenuItem item)
+                {
+                    item.Checked = _config.MaxRecordSeconds == limitOptions[index].Seconds;
+                }
+            }
+        };
+        menu.Items.Add(limit);
+
         var assign = new ToolStripMenuItem("Назначить кнопку…");
         assign.Click += (_, _) => AssignTrigger();
         menu.Items.Add(assign);
@@ -461,7 +493,9 @@ internal sealed class DictateApp : ApplicationContext
 
         var silence = (now - _autoLastVoice).TotalMilliseconds;
         var segment = (now - _autoSegmentStart).TotalMilliseconds;
-        if (_config.MaxRecordSeconds > 0 && segment >= _config.MaxRecordSeconds * 1000.0)
+        // "no limit" still needs a hard ceiling so one endless take cannot eat all memory
+        var takeLimitMs = _config.MaxRecordSeconds > 0 ? _config.MaxRecordSeconds * 1000.0 : 30 * 60 * 1000.0;
+        if (segment >= takeLimitMs)
         {
             Log.Write("auto: take reached the length limit");
             FinishAutoSegment(definiteSilence: false);
@@ -549,6 +583,16 @@ internal sealed class DictateApp : ApplicationContext
         ApplyTriggers();
         RefreshMenu();
         ShowBalloon("Убрано: " + trigger.Describe());
+    }
+
+    private void SetRecordLimit(int seconds)
+    {
+        _config.MaxRecordSeconds = seconds;
+        _config.Save();
+        ShowBalloon(seconds == 0
+            ? "Лимит записи: без ограничений"
+            : $"Лимит записи: {seconds / 60} мин");
+        RefreshMenu();
     }
 
     private void RunCalibration()

@@ -26,7 +26,7 @@ use std::time::Instant;
 use tinyasr::{Files, Models, Transcription, DEFAULT_BEAM};
 
 /// A two-minute recording is ~3.8 MB; anything past this is not a dictation burst.
-const MAX_BODY: usize = 32 * 1024 * 1024;
+const MAX_BODY: usize = 128 * 1024 * 1024; // ~68 minutes of 16 kHz mono PCM16
 /// Request headers never legitimately grow past this.
 const MAX_HEAD: usize = 64 * 1024;
 const SAMPLE_RATE: u32 = tinyasr::SAMPLE_RATE;
