@@ -1,6 +1,6 @@
 [package]
 name = "tinyasr-server"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Local HTTP speech-to-text server on top of the tinyasr library (CPU, int4 models)"
 

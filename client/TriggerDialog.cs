@@ -4,7 +4,7 @@ namespace TinyDictate;
 
 /// <summary>
 /// "Press a button" dialog: recognises a keyboard combination, a mouse side/middle button or a headset
-/// button, then reports it as a <see cref="Trigger"/>.
+/// button, shows what was captured, and only closes when the user confirms with ОК or Enter.
 /// </summary>
 internal sealed class TriggerDialog : Form
 {
@@ -14,9 +14,9 @@ internal sealed class TriggerDialog : Form
     private readonly Label _title;
     private readonly Label _hint;
     private readonly Label _preview;
+    private readonly Button _ok;
     private readonly Button _cancel;
     private readonly Button _remove;
-    private bool _done;
 
     public Trigger? Result { get; private set; }
     public bool RemoveRequested { get; private set; }
@@ -34,7 +34,7 @@ internal sealed class TriggerDialog : Form
         ShowInTaskbar = true;
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        ClientSize = new Size(470, 200);
+        ClientSize = new Size(500, 230);
         BackColor = Color.FromArgb(22, 27, 34);
         ForeColor = Color.FromArgb(226, 232, 240);
         Font = new Font("Segoe UI", 9f);
@@ -46,15 +46,16 @@ internal sealed class TriggerDialog : Form
             Font = new Font("Segoe UI Semibold", 13f),
             ForeColor = Color.FromArgb(124, 214, 255),
             AutoSize = false,
-            Bounds = new Rectangle(20, 16, 430, 30),
+            Bounds = new Rectangle(20, 16, 460, 30),
         };
 
         _hint = new Label
         {
-            Text = "Подойдёт клавиша (лучше с Ctrl/Alt/Shift или F-клавиша), средняя/боковая кнопка мыши\nили кнопка гарнитуры. Esc — отмена.",
+            Text = "Подойдёт клавиша (лучше с Ctrl/Alt/Shift или F-клавиша), средняя/боковая кнопка мыши\n" +
+                   "или кнопка гарнитуры. Окно закроется только по кнопке «ОК» или Enter, Esc — отмена.",
             ForeColor = Color.FromArgb(148, 163, 184),
             AutoSize = false,
-            Bounds = new Rectangle(20, 50, 430, 40),
+            Bounds = new Rectangle(20, 50, 460, 40),
         };
 
         _preview = new Label
@@ -63,9 +64,21 @@ internal sealed class TriggerDialog : Form
             Font = new Font("Consolas", 10f),
             ForeColor = Color.FromArgb(250, 204, 21),
             AutoSize = false,
-            Bounds = new Rectangle(20, 96, 430, 46),
+            Bounds = new Rectangle(20, 98, 460, 60),
             TextAlign = ContentAlignment.MiddleLeft,
         };
+
+        _ok = new Button
+        {
+            Text = "ОК",
+            Enabled = false,
+            FlatStyle = FlatStyle.Flat,
+            ForeColor = Color.FromArgb(226, 232, 240),
+            BackColor = Color.FromArgb(40, 48, 60),
+            Bounds = new Rectangle(270, 180, 90, 30),
+        };
+        _ok.FlatAppearance.BorderColor = Color.FromArgb(64, 74, 90);
+        _ok.Click += (_, _) => Confirm();
 
         _cancel = new Button
         {
@@ -74,7 +87,7 @@ internal sealed class TriggerDialog : Form
             FlatStyle = FlatStyle.Flat,
             ForeColor = Color.FromArgb(226, 232, 240),
             BackColor = Color.FromArgb(40, 48, 60),
-            Bounds = new Rectangle(370, 156, 84, 30),
+            Bounds = new Rectangle(380, 180, 100, 30),
         };
         _cancel.FlatAppearance.BorderColor = Color.FromArgb(64, 74, 90);
 
@@ -84,14 +97,13 @@ internal sealed class TriggerDialog : Form
             FlatStyle = FlatStyle.Flat,
             ForeColor = Color.FromArgb(252, 165, 165),
             BackColor = Color.FromArgb(40, 48, 60),
-            Bounds = new Rectangle(20, 156, 170, 30),
+            Bounds = new Rectangle(20, 180, 170, 30),
             Visible = allowRemove,
         };
         _remove.FlatAppearance.BorderColor = Color.FromArgb(64, 74, 90);
         _remove.Click += (_, _) =>
         {
             RemoveRequested = true;
-            _done = true;
             DialogResult = DialogResult.OK;
             Close();
         };
@@ -99,6 +111,7 @@ internal sealed class TriggerDialog : Form
         Controls.Add(_title);
         Controls.Add(_hint);
         Controls.Add(_preview);
+        Controls.Add(_ok);
         Controls.Add(_cancel);
         Controls.Add(_remove);
         CancelButton = _cancel;
@@ -123,14 +136,28 @@ internal sealed class TriggerDialog : Form
 
     private void OnKey(int virtualKey, uint modifiers, bool down)
     {
-        if (!down || _done)
+        if (!down)
         {
             return;
         }
 
+        // Escape always cancels; Enter confirms once something was captured.
         if (virtualKey == 0x1B && modifiers == 0)
         {
-            Cancel();
+            DialogResult = DialogResult.Cancel;
+            Close();
+            return;
+        }
+
+        if (virtualKey == 0x0D && modifiers == 0 && Result is not null)
+        {
+            Confirm();
+            return;
+        }
+
+        // Bare modifiers are not a combination by themselves.
+        if (IsModifierKey(virtualKey))
+        {
             return;
         }
 
@@ -145,66 +172,53 @@ internal sealed class TriggerDialog : Form
 
     private void OnMouse(string button, bool down)
     {
-        if (!down || _done)
+        if (down)
         {
-            return;
+            Accept(new Trigger { Kind = TriggerKind.Mouse, MouseButton = button });
         }
-
-        Accept(new Trigger { Kind = TriggerKind.Mouse, MouseButton = button });
     }
 
     private void OnHeadset(HidButtonSpec spec, bool pressed)
     {
-        if (!pressed || _done)
+        if (pressed)
         {
-            return;
+            Accept(new Trigger { Kind = TriggerKind.Hid, Hid = spec });
         }
-
-        Accept(new Trigger { Kind = TriggerKind.Hid, Hid = spec });
     }
 
+    /// <summary>Shows the captured button and waits for ОК; a later press simply replaces it.</summary>
     private void Accept(Trigger trigger)
     {
-        if (_done)
+        if (InvokeRequired)
+        {
+            BeginInvoke((Action)(() => Accept(trigger)));
+            return;
+        }
+
+        Result = trigger;
+        _preview.Text = "выбрано: " + trigger.Describe();
+        _hint.Text = "Нажми «ОК» или Enter, чтобы сохранить. Другая кнопка заменит выбор, Esc — отмена.";
+        _ok.Enabled = true;
+        _ok.Focus();
+        Log.Write($"trigger captured: {trigger.Serialize()} ({trigger.Describe()})");
+    }
+
+    private void Confirm()
+    {
+        if (Result is null)
         {
             return;
         }
 
-        _done = true;
-        Result = trigger;
-        _preview.Text = trigger.Describe();
-        Log.Write($"trigger captured: {trigger.Serialize()} ({trigger.Describe()})");
-        BeginInvoke((MethodInvoker)(() =>
-        {
-            DialogResult = DialogResult.OK;
-            Close();
-        }));
+        DialogResult = DialogResult.OK;
+        Close();
     }
 
     private void Show(string text)
     {
-        try
-        {
-            BeginInvoke((MethodInvoker)(() => _preview.Text = text));
-        }
-        catch
-        {
-            // dialog already gone
-        }
+        _preview.Text = text;
     }
 
-    private void Cancel()
-    {
-        if (_done)
-        {
-            return;
-        }
-
-        _done = true;
-        BeginInvoke((MethodInvoker)(() =>
-        {
-            DialogResult = DialogResult.Cancel;
-            Close();
-        }));
-    }
+    private static bool IsModifierKey(int virtualKey) =>
+        virtualKey is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C || virtualKey is >= 0xA0 and <= 0xA5;
 }

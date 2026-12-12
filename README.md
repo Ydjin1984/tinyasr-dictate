@@ -1,6 +1,6 @@
 # tinyasr-dictate
 
-![version](https://img.shields.io/badge/version-0.1.1-4cc2ff)
+![version](https://img.shields.io/badge/version-0.1.2-4cc2ff)
 
 Локальная диктовка на CPU: микрофон → распознавание на своём железе → текст в активное окно.
 Никаких облаков, API-ключей и подписок. Русский, английский, украинский и узбекский.
