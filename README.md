@@ -1,5 +1,7 @@
 # tinyasr-dictate
 
+![version](https://img.shields.io/badge/version-0.1.0-4cc2ff)
+
 Локальная диктовка на CPU: микрофон → распознавание на своём железе → текст в активное окно.
 Никаких облаков, API-ключей и подписок. Русский, английский, украинский и узбекский.
 
@@ -25,6 +27,35 @@ flowchart LR
 | `TinyDictate` | `client/` | Трей-клиент Windows: оверлей, кнопки записи (клавиатура, мышь, гарнитура), VAD, автозапуск |
 | `tinyasr-dictate` | `cli/` | Кроссплатформенный CLI на Rust: запись, файл, VAD-режим, буфер обмена |
 | модели | `tinyasr/models/*.gz` | int4-модели `en-ru-uk`, `uz`, Silero VAD, `tinypar` — распаковываются при установке |
+
+## Готовые сборки
+
+Каждый тег `vX.Y.Z` собирается GitHub Actions и публикуется в
+[Releases](https://github.com/Ydjin1984/tinyasr-dictate/releases) с артефактами:
+
+| Файл | Что внутри |
+|---|---|
+| `tinyasr-dictate-X.Y.Z-win-x64.zip` | `TinyDictate.exe` (self-contained, .NET не нужен), `tinyasr-server.exe`, `tinyasr-dictate.exe`, распакованные модели, `install.ps1` |
+| `tinyasr-dictate-X.Y.Z-linux-x64.tar.gz` | `tinyasr-server`, `tinyasr-dictate`, модели, `install.sh` |
+
+Установка из архива:
+
+```bash
+# Linux
+tar -xzf tinyasr-dictate-0.1.0-linux-x64.tar.gz
+cd tinyasr-dictate-0.1.0-linux-x64
+./install.sh --prefix "$HOME/.local"
+```
+
+```powershell
+# Windows
+Expand-Archive tinyasr-dictate-0.1.0-win-x64.zip -DestinationPath .
+cd tinyasr-dictate-0.1.0-win-x64
+pwsh -NoProfile -File install.ps1
+```
+
+Номер версии живёт в файле [`VERSION`](VERSION) и дублируется в `Cargo.toml`, `cli/Cargo.toml`
+и `client/TinyDictate.csproj`. Каждый релиз — новый номер, см. [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Установка
 

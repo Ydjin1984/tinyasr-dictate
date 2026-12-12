@@ -154,22 +154,32 @@ internal sealed class DictateApp : ApplicationContext
         var mode = new ToolStripMenuItem("Режим записи");
         var modeToggle = new ToolStripMenuItem("Нажал — пишу, нажал — стоп (переключатель)")
         {
-            Checked = _config.RecordMode != "PushToTalk",
+            Checked = _config.RecordMode == "Toggle",
+            CheckOnClick = false,
         };
         modeToggle.Click += (_, _) => SetRecordMode("Toggle");
         var modeHold = new ToolStripMenuItem("Держу — пишу, отпустил — стоп (удержание)")
         {
             Checked = _config.RecordMode == "PushToTalk",
+            CheckOnClick = false,
         };
         modeHold.Click += (_, _) => SetRecordMode("PushToTalk");
         var modeAuto = new ToolStripMenuItem("Автоматически по голосу (VAD)")
         {
             Checked = _config.RecordMode == "Auto",
+            CheckOnClick = false,
         };
         modeAuto.Click += (_, _) => SetRecordMode("Auto");
         mode.DropDownItems.Add(modeToggle);
         mode.DropDownItems.Add(modeHold);
         mode.DropDownItems.Add(modeAuto);
+        // Keep the ticks in sync even if the config was changed from another window.
+        mode.DropDownOpening += (_, _) =>
+        {
+            modeToggle.Checked = _config.RecordMode == "Toggle";
+            modeHold.Checked = _config.RecordMode == "PushToTalk";
+            modeAuto.Checked = _config.RecordMode == "Auto";
+        };
         menu.Items.Add(mode);
 
         var assign = new ToolStripMenuItem("Назначить кнопку…");

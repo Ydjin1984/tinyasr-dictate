@@ -15,7 +15,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = if ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { '' }
-if (-not $Root -or -not (Test-Path (Join-Path $Root 'Cargo.toml'))) {
+
+# A release zip already contains built binaries plus an unpacked models\ folder.
+$Prebuilt = $false
+if ($Root -and (Test-Path (Join-Path $Root 'tinyasr-server.exe')) -and
+    (Test-Path (Join-Path $Root 'tinyasr-dictate.exe')) -and
+    (Test-Path (Join-Path $Root 'models'))) {
+    $Prebuilt = $true
+}
+
+if (-not $Prebuilt -and (-not $Root -or -not (Test-Path (Join-Path $Root 'Cargo.toml')))) {
     $Root = Join-Path $env:TEMP 'tinyasr-dictate-src'
     Write-Host '==> клонирование репозитория'
     if (Test-Path $Root) { Remove-Item $Root -Recurse -Force }
@@ -42,51 +51,60 @@ function UnGz([string]$Source, [string]$Destination) {
     } finally { $input.Dispose() }
 }
 
-Write-Host '==> проверка инструментов'
-$cargo = Require-Tool 'cargo' 'Установите Rust: https://rustup.rs'
-$dotnet = Require-Tool 'dotnet' 'Установите .NET SDK 10: https://dot.net'
-Write-Host "    cargo  $cargo"
-Write-Host "    dotnet $dotnet"
+if (-not $Prebuilt) {
+    Write-Host '==> проверка инструментов'
+    $cargo = Require-Tool 'cargo' 'Установите Rust: https://rustup.rs'
+    $dotnet = Require-Tool 'dotnet' 'Установите .NET SDK 10: https://dot.net'
+    Write-Host "    cargo  $cargo"
+    Write-Host "    dotnet $dotnet"
 
-Write-Host '==> сборка tinyasr-server (первый раз это несколько минут)'
-Push-Location $Root
-try {
-    & cargo build --release
-    if ($LASTEXITCODE -ne 0) { throw 'cargo build завершился с ошибкой' }
-
-    Write-Host '==> сборка CLI (tinyasr-dictate)'
-    Push-Location (Join-Path $Root 'cli')
+    Write-Host '==> сборка tinyasr-server (первый раз это несколько минут)'
+    Push-Location $Root
     try {
         & cargo build --release
-        if ($LASTEXITCODE -ne 0) { throw 'cargo build cli завершился с ошибкой' }
-    } finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) { throw 'cargo build завершился с ошибкой' }
 
-    Write-Host '==> сборка клиента TinyDictate (WinForms)'
-    Push-Location (Join-Path $Root 'client')
-    try {
-        & dotnet build -c Release --nologo
-        if ($LASTEXITCODE -ne 0) { throw 'dotnet build завершился с ошибкой' }
+        Write-Host '==> сборка CLI (tinyasr-dictate)'
+        Push-Location (Join-Path $Root 'cli')
+        try {
+            & cargo build --release
+            if ($LASTEXITCODE -ne 0) { throw 'cargo build cli завершился с ошибкой' }
+        } finally { Pop-Location }
+
+        Write-Host '==> сборка клиента TinyDictate (WinForms)'
+        Push-Location (Join-Path $Root 'client')
+        try {
+            & dotnet build -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'dotnet build завершился с ошибкой' }
+        } finally { Pop-Location }
     } finally { Pop-Location }
-} finally { Pop-Location }
+}
 
 Write-Host '==> раскладка bin'
 New-Item -ItemType Directory -Path $Bin -Force | Out-Null
 New-Item -ItemType Directory -Path $Models -Force | Out-Null
 
-Copy-Item (Join-Path $Root 'target\release\tinyasr-server.exe') $Bin -Force
-Copy-Item (Join-Path $Root 'cli\target\release\tinyasr-dictate.exe') $Bin -Force
+if ($Prebuilt) {
+    Copy-Item (Join-Path $Root 'tinyasr-server.exe') $Bin -Force
+    Copy-Item (Join-Path $Root 'tinyasr-dictate.exe') $Bin -Force
+    Copy-Item (Join-Path $Root 'TinyDictate.exe') $Bin -Force
+    Copy-Item (Join-Path $Root 'models\*') $Models -Force -Recurse
+} else {
+    Copy-Item (Join-Path $Root 'target\release\tinyasr-server.exe') $Bin -Force
+    Copy-Item (Join-Path $Root 'cli\target\release\tinyasr-dictate.exe') $Bin -Force
 
-$clientOut = Join-Path $Root 'client\bin\Release\net10.0-windows'
-foreach ($name in 'TinyDictate.exe', 'TinyDictate.dll', 'TinyDictate.pdb', 'TinyDictate.deps.json', 'TinyDictate.runtimeconfig.json') {
-    Copy-Item (Join-Path $clientOut $name) $Bin -Force
-}
+    $clientOut = Join-Path $Root 'client\bin\Release\net10.0-windows'
+    foreach ($name in 'TinyDictate.exe', 'TinyDictate.dll', 'TinyDictate.pdb', 'TinyDictate.deps.json', 'TinyDictate.runtimeconfig.json') {
+        Copy-Item (Join-Path $clientOut $name) $Bin -Force
+    }
 
-Write-Host '==> распаковка моделей'
-Get-ChildItem (Join-Path $Root 'tinyasr\models') -Filter '*.gz' | ForEach-Object {
-    $target = Join-Path $Models ($_.BaseName)
-    if (-not (Test-Path $target) -or (Get-Item $target).LastWriteTime -lt $_.LastWriteTime) {
-        UnGz $_.FullName $target
-        Write-Host ("    {0} ({1:N1} MB)" -f $_.BaseName, ((Get-Item $target).Length / 1MB))
+    Write-Host '==> распаковка моделей'
+    Get-ChildItem (Join-Path $Root 'tinyasr\models') -Filter '*.gz' | ForEach-Object {
+        $target = Join-Path $Models ($_.BaseName)
+        if (-not (Test-Path $target) -or (Get-Item $target).LastWriteTime -lt $_.LastWriteTime) {
+            UnGz $_.FullName $target
+            Write-Host ("    {0} ({1:N1} MB)" -f $_.BaseName, ((Get-Item $target).Length / 1MB))
+        }
     }
 }
 

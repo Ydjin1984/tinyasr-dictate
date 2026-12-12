@@ -1,0 +1,119 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build server
+        run: cargo build --release
+
+      - name: Build CLI
+        run: cargo build --release --manifest-path cli/Cargo.toml
+
+      - name: Publish tray client (self-contained)
+        run: >
+          dotnet publish client -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -o dist/client
+
+      - name: Pack Windows zip
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION).Trim()
+          $dir = "dist/tinyasr-dictate-$version-win-x64"
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          Copy-Item target/release/tinyasr-server.exe $dir
+          Copy-Item cli/target/release/tinyasr-dictate.exe $dir
+          Copy-Item dist/client/* $dir -Recurse -Force
+          New-Item -ItemType Directory -Path "$dir/models" -Force | Out-Null
+          Get-ChildItem tinyasr/models -Filter *.gz | ForEach-Object {
+            $target = Join-Path "$dir/models" $_.BaseName
+            $input = [IO.File]::OpenRead($_.FullName)
+            $output = [IO.File]::Create($target)
+            $gzip = New-Object System.IO.Compression.GZipStream($input, [IO.Compression.CompressionMode]::Decompress)
+            try { $gzip.CopyTo($output) } finally { $gzip.Dispose(); $output.Dispose(); $input.Dispose() }
+          }
+          Copy-Item install.ps1 $dir
+          Copy-Item README.md $dir
+          Compress-Archive -Path $dir -DestinationPath "dist/tinyasr-dictate-$version-win-x64.zip"
+          Get-Item "dist/tinyasr-dictate-$version-win-x64.zip" | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: dist/*.zip
+          retention-days: 7
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Audio headers for cpal
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build server
+        run: cargo build --release
+
+      - name: Build CLI
+        run: cargo build --release --manifest-path cli/Cargo.toml
+
+      - name: Pack Linux tarball
+        run: |
+          version=$(cat VERSION)
+          dir="dist/tinyasr-dictate-$version-linux-x64"
+          mkdir -p "$dir/models"
+          cp target/release/tinyasr-server "$dir/"
+          cp cli/target/release/tinyasr-dictate "$dir/"
+          for archive in tinyasr/models/*.gz; do
+            gunzip -c "$archive" > "$dir/models/$(basename "$archive" .gz)"
+          done
+          cp install.sh README.md "$dir/"
+          chmod +x "$dir/tinyasr-dictate" "$dir/tinyasr-server" "$dir/install.sh"
+          tar -czf "dist/tinyasr-dictate-$version-linux-x64.tar.gz" -C dist "tinyasr-dictate-$version-linux-x64"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-tarball
+          path: dist/*.tar.gz
+          retention-days: 7
+
+  release:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Show artifacts
+        run: find artifacts -type f -printf '%p %s bytes\n'
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/windows-zip/*.zip
+            artifacts/linux-tarball/*.tar.gz
+          generate_release_notes: true

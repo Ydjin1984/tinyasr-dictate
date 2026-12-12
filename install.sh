@@ -36,9 +36,18 @@ say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# ---------------------------------------------------------------- mode
+PREBUILT=0
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -x "$SCRIPT_DIR/tinyasr-server" ] && [ -x "$SCRIPT_DIR/tinyasr-dictate" ] && [ -d "$SCRIPT_DIR/models" ]; then
+    PREBUILT=1
+fi
+
 # ---------------------------------------------------------------- prerequisites
-command -v cargo >/dev/null 2>&1 || die "cargo not found. Install Rust: https://rustup.rs"
-command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || die "no C compiler (install build-essential / gcc)"
+if [ "$PREBUILT" = "0" ]; then
+    command -v cargo >/dev/null 2>&1 || die "cargo not found. Install Rust: https://rustup.rs"
+    command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || die "no C compiler (install build-essential / gcc)"
+fi
 
 case "$(uname -s)" in
     Linux)
@@ -51,8 +60,10 @@ case "$(uname -s)" in
 esac
 
 # ---------------------------------------------------------------- sources
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/Cargo.toml" ] && [ -d "$SCRIPT_DIR/tinyasr" ]; then
+if [ "$PREBUILT" = "1" ]; then
+    ROOT="$SCRIPT_DIR"
+    say "installing the prebuilt distribution from $ROOT"
+elif [ -f "$SCRIPT_DIR/Cargo.toml" ] && [ -d "$SCRIPT_DIR/tinyasr" ]; then
     ROOT="$SCRIPT_DIR"
     say "building from $ROOT"
 else
@@ -64,28 +75,36 @@ else
 fi
 
 # ---------------------------------------------------------------- build
-say "building tinyasr-server (this takes a few minutes on the first run)"
-( cd "$ROOT" && cargo build --release )
+if [ "$PREBUILT" = "0" ]; then
+    say "building tinyasr-server (this takes a few minutes on the first run)"
+    ( cd "$ROOT" && cargo build --release )
 
-say "building tinyasr-dictate CLI"
-( cd "$ROOT/cli" && cargo build --release )
+    say "building tinyasr-dictate CLI"
+    ( cd "$ROOT/cli" && cargo build --release )
+fi
 
 # ---------------------------------------------------------------- install
 say "installing into $PREFIX"
 mkdir -p "$PREFIX/bin" "$PREFIX/bin/models"
-install -m 755 "$ROOT/target/release/tinyasr-server" "$PREFIX/bin/tinyasr-server"
-install -m 755 "$ROOT/cli/target/release/tinyasr-dictate" "$PREFIX/bin/tinyasr-dictate"
+if [ "$PREBUILT" = "1" ]; then
+    install -m 755 "$ROOT/tinyasr-server" "$PREFIX/bin/tinyasr-server"
+    install -m 755 "$ROOT/tinyasr-dictate" "$PREFIX/bin/tinyasr-dictate"
+    cp -f "$ROOT"/models/* "$PREFIX/bin/models/"
+else
+    install -m 755 "$ROOT/target/release/tinyasr-server" "$PREFIX/bin/tinyasr-server"
+    install -m 755 "$ROOT/cli/target/release/tinyasr-dictate" "$PREFIX/bin/tinyasr-dictate"
 
-say "unpacking models"
-for archive in "$ROOT"/tinyasr/models/*.gz; do
-    [ -e "$archive" ] || continue
-    target="$PREFIX/bin/models/$(basename "$archive" .gz)"
-    if [ -f "$target" ] && [ "$target" -nt "$archive" ]; then
-        continue
-    fi
-    gzip -dc "$archive" > "$target"
-    printf '    %s (%s)\n' "$(basename "$target")" "$(du -h "$target" | cut -f1)"
-done
+    say "unpacking models"
+    for archive in "$ROOT"/tinyasr/models/*.gz; do
+        [ -e "$archive" ] || continue
+        target="$PREFIX/bin/models/$(basename "$archive" .gz)"
+        if [ -f "$target" ] && [ "$target" -nt "$archive" ]; then
+            continue
+        fi
+        gzip -dc "$archive" > "$target"
+        printf '    %s (%s)\n' "$(basename "$target")" "$(du -h "$target" | cut -f1)"
+    done
+fi
 
 # ---------------------------------------------------------------- service
 if [ "$SERVICE" = "1" ] && [ "$(uname -s)" = "Linux" ] && command -v systemctl >/dev/null 2>&1; then
