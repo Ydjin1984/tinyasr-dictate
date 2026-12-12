@@ -1,0 +1,17 @@
+# build output
+/bin/
+/target/
+/cli/target/
+/client/bin/
+/client/obj/
+/tools/*/bin/
+/tools/*/obj/
+
+# unpacked models (install scripts uncompress tinyasr/models/*.gz into bin/models)
+/models/
+
+# local state
+TinyDictate.json
+*.log
+*.user
+*.pdb
